@@ -1,4 +1,4 @@
-"""저장한 회사의 새 공고 주간 메일 — 매주 월요일 08:00 KST (.github/workflows/weekly-mail.yml).
+"""저장한 회사의 새 공고 주간 메일 — 매주 월요일 아침, 예약 05:17 KST (.github/workflows/weekly-mail.yml).
 
 가입할 이유가 없는 것이 깔때기의 가장 큰 구멍이었다(2026-10-27). PRODUCT.md 의 무료 범위 "주간 TOP5" 를 이 잡이 맡는다.
 

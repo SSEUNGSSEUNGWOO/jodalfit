@@ -198,7 +198,7 @@ jodalfit/
 │                                  (0045 kure 공간 · 0046 임베딩 캐시 · 0062 anon 기본 권한 회수 · 0067 gemini 공간 · 0068 feature_interest)
 │
 ├── .github/workflows/             daily-sync(매일 05:00 수집→임베딩→건강 점검) · hourly-sync(매시 공고·상세·임베딩 500건)
-│                                  documents-sync(2시간, 첨부 추출·요약) · weekly-mail(월 08:00)
+│                                  documents-sync(2시간, 첨부 추출·요약) · weekly-mail(월 아침, 예약 05:17)
 │
 ├── docs/
 │   ├── recommender/               evaluation.md(채점 규칙) · baseline-*.md · exp-*.md(실험) · changelog.md(사용자 언어 변경 기록)

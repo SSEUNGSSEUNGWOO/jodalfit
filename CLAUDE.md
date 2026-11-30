@@ -66,7 +66,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 채점표 도구: `evaluate_recommender`(정량 채점표, 기준) → `--dump-features` 로 뽑은 `features.csv` 위에서 `fit_score_weights`(로지스틱 재보정, held-out)·`sweep_score_scale`(보너스 배율 k 하나만 훑기). `evaluate_recommendations`는 옛 정성 리포트(3버킷 마크다운)로 채점표가 아니다.
   - 로컬 GPU 백필은 `uv sync --extra embed-gpu`(RTX 5060 Ti = cu128). `embed-cpu`와 상호 배제라 cpu 로 sync 하면 CUDA torch 가 CPU 휠로 덮인다.
 - `jobs/marketing_report/` — 일일 마케팅 성적표 (`/marketing-report`, 설명서 `docs/marketing/README.md`).
-- `jobs/send_weekly_mail.py` — 저장한 회사의 새 공고 주간 메일(월 08:00 KST, `weekly-mail.yml`). 대상 = 메일 인증 + 가입 동의(0052 `user_consents.marketing_opt_in`) + 저장 회사 있음, 6일 내 미발송(0063 `weekly_mail_log`). 회사마다 `recommend()` 를 돌려 최근 7일 등록 공고 상위 5건. 그만 받기 링크는 `INTERNAL_API_TOKEN` HMAC(`frontend/src/lib/mail-link.ts` 와 같은 식) → `/mail/weekly` 가 확인 버튼 뒤 POST 로 바꾼다. `--dry-run`, 시험 발송 `--to 주소 --bizrno 번호`.
+- `jobs/send_weekly_mail.py` — 저장한 회사의 새 공고 주간 메일(월요일 아침 — 예약 05:17 KST, GitHub 예약이 3~5시간 늦게 돌아 당겨 걸었다, `weekly-mail.yml`). 대상 = 메일 인증 + 가입 동의(0052 `user_consents.marketing_opt_in`) + 저장 회사 있음, 6일 내 미발송(0063 `weekly_mail_log`). 회사마다 `recommend()` 를 돌려 최근 7일 등록 공고 상위 5건. 그만 받기 링크는 `INTERNAL_API_TOKEN` HMAC(`frontend/src/lib/mail-link.ts` 와 같은 식) → `/mail/weekly` 가 확인 버튼 뒤 POST 로 바꾼다. `--dry-run`, 시험 발송 `--to 주소 --bizrno 번호`.
 
 ### 로그 지표 — 내부 SSR과 실사용자 구분 (필수)
 

@@ -1,9 +1,11 @@
 name: Weekly Mail
 
-# 매주 월요일 08:00 KST (= 23:00 UTC 일요일) — 저장한 회사의 새 공고 주간 메일 (jobs/send_weekly_mail.py)
+# 매주 월요일 아침 — 저장한 회사의 새 공고 주간 메일 (jobs/send_weekly_mail.py)
+# 예약은 05:17 KST (= 20:17 UTC 일요일). GitHub 예약 실행이 늦게 돈다 — 08:00 KST(23:00 UTC) 로 걸었던 5주(11/02~11/30)는
+# 3시간 18분~5시간 5분 늦어 11:18~13:05 KST 에 나갔다. 같은 만큼 늦어도 출근 무렵에 닿게 당기고, 몰리는 정각을 피했다.
 on:
   schedule:
-    - cron: "0 23 * * 0"
+    - cron: "17 20 * * 0"
   workflow_dispatch:
     inputs:
       dry_run:
