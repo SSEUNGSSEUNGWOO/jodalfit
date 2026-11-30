@@ -4,6 +4,7 @@
 
 받는 사람: 메일 인증을 마친 회원 중 가입 때 "[선택] 알림 메일 수신 동의"(0052 user_consents.marketing_opt_in) 를 켰고
           검토함에 저장한 회사(saved_companies)가 하나 이상인 사람. 6일 안에 이미 보냈으면(0063 weekly_mail_log) 건너뛴다.
+          직전 메일이 같은 주소에서 반송·차단됐으면(Resend 상태) 건너뛴다 — undeliverable().
 내용:     회사마다 recommend()(운영과 같은 v2 파이프라인)를 돌려 최근 N일(기본 7)에 등록된 공고 중 상위 5건. 새 공고가 한 건도
           없는 회사는 빼고, 보낼 회사가 없으면 메일 자체를 보내지 않는다(빈 메일은 수신 거부를 부른다).
 그만 받기: 메일 하단 링크 → /mail/weekly?u=<user_id>&t=<HMAC>. 토큰은 INTERNAL_API_TOKEN 으로 만든 HMAC-SHA256 앞 32자리
@@ -197,10 +198,33 @@ def send(api_key: str, to: str, subject: str, html_body: str, text: str) -> str 
     return r.json().get("id")
 
 
-def recipients(conn) -> list[tuple[str, str, list[str]]]:
+DEAD = {"bounced", "suppressed", "complained"}
+
+
+def undeliverable(api_key: str, resend_id: str, email: str) -> str | None:
+    """직전 메일이 지금 주소에서 반송·차단됐으면 그 상태를 돌려준다(2026-11-30).
+
+    네이버 로그인은 회원정보의 연락처 메일을 넘기는데 죽은 주소(없는 계정·휴면·종료된 도메인)가 섞여 있다. Resend 는 그런 주소도
+    200 으로 받아 "보냄"으로 세어졌다. 주소를 바꾼 회원은 다시 보낸다(to 가 다르다). 조회가 안 되면 None — 보내는 쪽으로 둔다.
+    """
+    try:
+        r = httpx.get(f"https://api.resend.com/emails/{resend_id}", headers={"Authorization": f"Bearer {api_key}"}, timeout=20)
+    except httpx.HTTPError as e:
+        logger.warning("resend 상태 조회 실패 %s: %s", resend_id, e)
+        return None
+    if r.status_code != 200:
+        logger.warning("resend 상태 조회 실패 %s: %s %s", resend_id, r.status_code, r.text[:200])
+        return None
+    j = r.json()
+    same = email.lower() in [x.lower() for x in j.get("to") or []]
+    return j.get("last_event") if same and j.get("last_event") in DEAD else None
+
+
+def recipients(conn) -> list[tuple[str, str, list[str], str | None]]:
     rows = conn.execute(
         """
-        select u.id::text, u.email, array_agg(distinct s.bizrno_norm order by s.bizrno_norm)
+        select u.id::text, u.email, array_agg(distinct s.bizrno_norm order by s.bizrno_norm),
+               (select l.resend_id from public.weekly_mail_log l where l.user_id = u.id order by l.sent_at desc limit 1)
           from auth.users u
           join public.user_consents c on c.user_id = u.id and c.marketing_opt_in
           join public.saved_companies s on s.user_id = u.id
@@ -211,7 +235,7 @@ def recipients(conn) -> list[tuple[str, str, list[str]]]:
          order by u.email
         """
     ).fetchall()
-    return [(r[0], r[1], list(r[2])) for r in rows]
+    return [(r[0], r[1], list(r[2]), r[3]) for r in rows]
 
 
 def main() -> int:
@@ -256,11 +280,15 @@ def main() -> int:
         print("DATABASE_URL 이 없습니다(auth.users 읽기)", file=sys.stderr)
         return 2
 
-    sent = skipped = 0
+    sent = skipped = dead = 0
     with psycopg.connect(url) as conn:
         targets = recipients(conn)
         logger.info("대상 %d명 (동의·인증·저장 회사 있음·6일 내 미발송)", len(targets))
-        for uid, email, bizrnos in targets:
+        for uid, email, bizrnos, last_rid in targets:
+            if s.resend_api_key and last_rid and (why := undeliverable(s.resend_api_key, last_rid, email)):
+                dead += 1
+                logger.info("  %s: 직전 메일 %s — 보내지 않음", email, why)
+                continue
             blocks = build_blocks(bizrnos, since)
             if not blocks:
                 skipped += 1
@@ -283,7 +311,7 @@ def main() -> int:
                 conn.commit()
                 sent += 1
                 logger.info("  sent %s: %s", email, subject)
-    logger.info("끝 — 보냄 %d · 새 공고 없어 건너뜀 %d", sent, skipped)
+    logger.info("끝 — 보냄 %d · 새 공고 없어 건너뜀 %d · 주소 반송으로 건너뜀 %d", sent, skipped, dead)
     return 0
 
 
