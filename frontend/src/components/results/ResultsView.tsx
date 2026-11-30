@@ -24,6 +24,7 @@ import { ResultRows, ZeroBlock } from "./ResultRows";
 import { TitleMatches } from "./TitleMatches";
 import { KeywordFilters, NO_FILTER, hasFilter } from "./KeywordFilters";
 import { HelpfulLine } from "./HelpfulLine";
+import { WeeklyAskLine } from "./WeeklyAskLine";
 
 const TIMEOUT_MS = 8000;
 // 20 건 — 채점표 K 곡선(12→20 은 낙찰 포함률이 크게 오르고 20→30 은 거의 안 는다)과 실사용 로그(13~20위에서 저장의 27%)를 같이 보고 정했다. 2026-10-23.
@@ -36,9 +37,10 @@ const CACHE_MS = 30 * 60 * 1000;
 type Cached = { at: number; data: RecommendationResponse; counts: SceneCounts };
 const OTHER = "ml-3.5 cursor-pointer border-b border-field text-[13px] font-medium text-ink-g hover:border-orange";
 
-export function ResultsView({ query, mode, keywords, algorithm, from, filter = NO_FILTER, loggedIn, savedKeys, reviewedKeys, next, initialCompany }: {
+export function ResultsView({ query, mode, keywords, algorithm, from, filter = NO_FILTER, loggedIn, savedKeys, reviewedKeys, next, initialCompany, weeklyOff = false }: {
   query: string; mode: "company" | "keywords"; keywords: string | null; algorithm: "v1" | "v2"; from: string | null; filter?: KeywordFilter;
   loggedIn: boolean; savedKeys: string[]; reviewedKeys: string[]; next: string; initialCompany?: CompanyDigest | null;
+  weeklyOff?: boolean; // 로그인했고 주간 메일이 꺼져 있다 — 저장한 회사의 결과에서 한 줄로 묻는다(WeeklyAskLine)
 }) {
   const [counts, setCounts] = useState<SceneCounts>(EMPTY);
   const [data, setData] = useState<RecommendationResponse | null>(null);
@@ -188,6 +190,8 @@ export function ResultsView({ query, mode, keywords, algorithm, from, filter = N
       {mode === "company" && !error && !noInfo && (
         <FunnelLine counts={counts} open={state === "done"} />
       )}
+
+      {weeklyOff && mode === "company" && state === "done" && co && bizrno && savedKeys.includes(bizrno) && !zero && <WeeklyAskLine corpNm={co.corp_nm} />}
 
       {state === "done" && data && !noBizrno && (
         <Panel data-res className="mt-4 translate-y-0 opacity-100 transition-[opacity,transform] duration-500 [transition-timing-function:var(--ease-sheet)] starting:translate-y-2.5 starting:opacity-0">

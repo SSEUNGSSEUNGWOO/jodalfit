@@ -4,7 +4,7 @@
 사용: cd backend && uv run --no-sync python ../frontend/scripts/check_results.py   (RESULTS_BASE 기본 http://localhost:3000)
 회사 1248177731(한종산업개발): 장면 → 건너뛰기 → done, 숫자 넷(… 아님), 표 5 + 게이트 2버튼 + 흐림 ≥1, 행 펼침에 자격·근거 줄,
 다른 회사 → 상자·흐림 → Esc 복귀, 금지어·주황 면·인주 0, 바닥색·판 14px, 390 한 단·넘침 없음.
-키워드(하수처리): 장면 없음, 표 ≥1. 키워드(폐기물): 제목·기관·지역 일치 판 전부·25건 쪽 넘김·의미 판과 중복 없음. 좁히기(폐기물 용역·30일): 칩 2개 켜짐·행 전부 용역·D-30 이내. 기관명(국무조정실): 제목 0건인데 "발주기관에 일치" 칩. 좁혀서 0건: "조건 해제". 오타 매칭(한종산업개빌): "가장 가까운 이름" 줄. 번호 못 찾음(000-00-00001): "다음 시간부터" 판. 업종 0건 회사(4191800117): 면허 판정 불가 안내 줄. 로그인(키 있으면): 게이트 없음·20행, 검토 → 괘선, 보고서.
+키워드(하수처리): 장면 없음, 표 ≥1. 키워드(폐기물): 제목·기관·지역 일치 판 전부·25건 쪽 넘김·의미 판과 중복 없음. 좁히기(폐기물 용역·30일): 칩 2개 켜짐·행 전부 용역·D-30 이내. 기관명(국무조정실): 제목 0건인데 "발주기관에 일치" 칩. 좁혀서 0건: "조건 해제". 오타 매칭(한종산업개빌): "가장 가까운 이름" 줄. 번호 못 찾음(000-00-00001): "다음 시간부터" 판. 업종 0건 회사(4191800117): 면허 판정 불가 안내 줄. 로그인(키 있으면): 게이트 없음·20행, 검토 → 괘선, 회사 저장 → 주간 메일 한 줄 → 켬 → 사라짐, 보고서.
 """
 import json, os, re, sys, urllib.request
 from pathlib import Path
@@ -19,7 +19,7 @@ NO_IND = "3208703862"   # 지안관리 주식회사 — 나라장터 등록업�
 
 def env(path, key):
     m = re.search(rf"^{key}=(.*)$", Path(path).read_text(encoding="utf-8"), re.M) if Path(path).exists() else None
-    return m.group(1).strip().strip('"') if m else None
+    return m.group(1).strip().strip('"') if m else os.environ.get(key)  # 파일에 없으면 환경변수 — check_saved 와 같다
 
 RULES = """() => { const cs = e => getComputedStyle(e); const all = [...document.querySelectorAll('body *')];
   return { bg: cs(document.querySelector('.rn')).backgroundColor,
@@ -84,7 +84,7 @@ def main():
         pg.wait_for_timeout(500)
         pg.screenshot(path=str(OUT / "_shot_results_expanded.png"), full_page=True)
         pg.locator("[data-side] summary").click()
-        assert pg.locator("[data-side]").evaluate("e => e.open")
+        assert pg.locator("details[data-side]").evaluate("e => e.open")  # details 로 한정 — Next 개발 오버레이에도 data-side 가 있다
         pg.locator("[data-side] summary").click()
         pg.locator("[data-funnel] summary").click()
         assert pg.locator("[data-funnel] ol").is_visible()
@@ -142,12 +142,15 @@ def main():
         f = pg.evaluate("""() => { const rows = s => [...document.querySelectorAll(s + ' [data-sheet-row]')]; const days = s => rows(s).map(r => +(r.dataset.days ?? 999));
           return { on: [...document.querySelectorAll('[data-kw-filters] a[aria-current]')].map(a => a.textContent), n: +document.querySelector('[data-title-matches] h2 .num').textContent,
           div: rows('[data-title-matches]').every(r => r.textContent.includes('용역 ·')), due: Math.max(...days('[data-title-matches]'), ...days('[data-rows]')), sem: rows('[data-rows]').length } }""")
-        assert f["on"] == ["용역", "30일 이내"] and 0 < f["n"] < t["n"] and f["div"] and f["due"] <= 30, f
+        # 건수는 상한 300 에 같이 닿으면 같아진다(2026-11-30 "폐기물" 이 좁혀도 300) — 줄었는지는 상한 아래일 때만 본다
+        assert f["on"] == ["용역", "30일 이내"] and 0 < f["n"] <= t["n"] and (f["n"] < t["n"] or t["n"] == 300) and f["div"] and f["due"] <= 30, f
         pg.screenshot(path=str(OUT / "_shot_results_filtered.png"), full_page=False)
         # 기관명 검색(2026-10-28) — 제목에는 없고 발주기관에만 있는 낱말. 행마다 "발주기관에 일치" 칩. 기관이 공고를 안 내면 다른 기관으로 바꾼다
         goto(pg, "/recommendations?q=%EA%B5%AD%EB%AC%B4%EC%A1%B0%EC%A0%95%EC%8B%A4"); pg.wait_for_selector("[data-title-matches]", timeout=30000); rules(pg)
-        i = pg.evaluate("() => [...document.querySelectorAll('[data-title-matches] [data-sheet-row]')].map(r => r.textContent)")
-        assert len(i) >= 1 and all("국무조정실" in x and "발주기관에 일치" in x for x in i), i[:3]
+        # 칩은 제목에 낱말이 없는 행에만 붙는다 — 제목에 기관명이 든 공고도 나온다(2026-11-30 "2027년 국무조정실 규제합리화 …"). 칩 붙은 행이 하나는 있어야 한다.
+        i = pg.evaluate("() => [...document.querySelectorAll('[data-title-matches] [data-sheet-row]')].map(r => ({ t: r.querySelector('a[href^=\"/notices/\"]')?.textContent ?? '', x: r.textContent }))")
+        assert len(i) >= 1 and all("국무조정실" in r["x"] and (("국무조정실" in r["t"]) != ("발주기관에 일치" in r["x"])) for r in i), i[:3]
+        assert any("발주기관에 일치" in r["x"] for r in i), "발주기관에만 일치하는 행이 없다 — 다른 기관으로 바꾼다"
         # 좁혀서 0건 — "국무조정실 정책연구 용역" 은 제목 일치·의미 유사 모두 용역이라 공사+7일로 좁히면 비어야 한다 → "조건 해제" 링크로 되돌린다.
         # (2026-11-06 전에는 "국무조정실" 하나였는데 임베딩 교체·접두어 제거 뒤 의미 유사 20건에 공사가 섞여 0건이 안 나왔다 — 질의를 용역으로 못 박는다)
         zq = urllib.parse.quote("국무조정실 정책연구 용역")
@@ -211,6 +214,22 @@ def main():
             pg.click("[data-review=off]"); pg.wait_for_selector("[data-review=on]"); pg.wait_for_timeout(500)
             assert pg.evaluate("getComputedStyle(document.querySelector('[data-sheet-row]'), '::before').transform") != "matrix(1, 0, 0, 0, 0, 0)"  # scaleY(1)
             pg.screenshot(path=str(OUT / "_shot_results_reviewed.png"), full_page=True)
+            # 주간 메일 한 줄(WeeklyAskLine, 2026-11-19) — 이 회사를 저장했고 메일이 꺼진 사용자에게만. 저장 전엔 없고, ★ 뒤 다시 열면 뜨고,
+            # 버튼이 메일을 켜고(user_consents), 켠 뒤 다시 열면 없다. Admin API 로 만든 계정은 메일이 꺼진 채 생긴다(0052).
+            assert pg.locator("[data-weekly-ask]").count() == 0, "저장하지 않은 회사인데 주간 메일 줄이 떴다"
+            pg.locator("[data-star=off]").first.click(); pg.wait_for_selector("[data-star=on]"); pg.wait_for_timeout(800)
+            goto(pg, f"/recommendations?company={CO}", 300); pg.wait_for_selector("[data-res]", timeout=30000); rules(pg)
+            w = pg.evaluate("""() => { const e = document.querySelector('[data-weekly-ask]'); const b = e?.querySelector('[data-weekly-ask-on]');
+                return e && { state: e.dataset.state, txt: e.innerText, btn: b?.innerText.trim(), bg: b && getComputedStyle(b).backgroundColor,
+                    above: e.getBoundingClientRect().bottom <= document.querySelector('[data-res]').getBoundingClientRect().top } }""")
+            assert w and w["state"] == "ask" and "한종산업개발" in w["txt"] and w["btn"] == "월요일 메일 받기" and w["bg"] != "rgb(249, 115, 22)" and w["above"], w
+            pg.screenshot(path=str(OUT / "_shot_results_weekly_ask.png"), full_page=False)
+            pg.set_viewport_size({"width": 390, "height": 844}); pg.wait_for_timeout(300); rules(pg); pg.set_viewport_size({"width": 1280, "height": 900})
+            pg.click("[data-weekly-ask-on]"); pg.wait_for_selector("[data-weekly-ask][data-state=on]", timeout=10000); rules(pg)
+            with urllib.request.urlopen(urllib.request.Request(f"{url}/rest/v1/user_consents?user_id=eq.{user['id']}&select=marketing_opt_in", headers={"apikey": srv, "Authorization": f"Bearer {srv}"})) as r:
+                assert json.loads(r.read())[0]["marketing_opt_in"] is True, "버튼이 메일을 안 켠다"
+            goto(pg, f"/recommendations?company={CO}", 300); pg.wait_for_selector("[data-res]", timeout=30000)
+            assert pg.locator("[data-weekly-ask]").count() == 0, "메일을 켰는데 주간 메일 줄이 남았다"
             goto(pg, f"/recommendations/report?company={CO}"); assert pg.evaluate("document.querySelectorAll('.report-page .break-inside-avoid').length") >= 5
             pg.emulate_media(media="print"); pg.pdf(path=str(OUT / "_report.pdf"), format="A4")
             pg.screenshot(path=str(OUT / "_shot_results_report.png"), full_page=True)

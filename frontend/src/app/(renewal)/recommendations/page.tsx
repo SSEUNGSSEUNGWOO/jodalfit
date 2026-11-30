@@ -7,6 +7,7 @@ import { ResultsView } from "@/components/results/ResultsView";
 import { getSessionUser } from "@/lib/auth";
 import { getReviewedKeys, getSavedCompanyKeys } from "@/lib/saved";
 import { fetchCompanyByBizrno } from "@/lib/company";
+import { getServerSupabase } from "@/lib/supabase-server";
 import type { CompanyDigest, KeywordFilter } from "@/types/recommendations";
 
 export const metadata: Metadata = { title: "추천 공고 | 조달핏", robots: { index: false, follow: false } };
@@ -34,6 +35,11 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
     bizrnoNorm.length === 10 ? fetchCompanyByBizrno(bizrnoNorm) : Promise.resolve(null),
   ]);
   const [saved, reviewed] = user ? await Promise.all([getSavedCompanyKeys(), getReviewedKeys()]) : [new Set<string>(), new Set<string>()];
+  // 저장한 회사가 있는데 주간 메일이 꺼진 사용자 — 결과 화면에서 한 줄로 묻는다(WeeklyAskLine). 동의 행이 없으면(가입 마무리 전) 묻지 않는다.
+  const consent = user && saved.size > 0
+    ? await getServerSupabase().from("user_consents").select("marketing_opt_in").eq("user_id", user.id).maybeSingle()
+    : null;
+  const weeklyOff = (consent?.data as { marketing_opt_in: boolean } | null)?.marketing_opt_in === false;
   const qs = new URLSearchParams(Object.entries(p).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : []))).toString();
   const next = `/recommendations${qs ? `?${qs}` : ""}`;
   // 사업자번호 질의 — 회사 이름을 서버에서 미리 알아 h1 에 질의 원문 대신 즉시 보여준다. 비공개 요청 회사는 null(백엔드가 키워드로 폴백).
@@ -48,6 +54,6 @@ export default async function RecommendationsPage({ searchParams }: { searchPara
   return (
     <ResultsView key={`${company ? "company" : "keywords"}:${query}:${keywords ?? ""}:${algorithm}:${filter.div ?? ""}:${filter.due ?? ""}`}
       query={query} mode={company ? "company" : "keywords"} keywords={keywords} algorithm={algorithm} from={from} filter={filter}
-      loggedIn={!!user} savedKeys={[...saved]} reviewedKeys={[...reviewed]} next={next} initialCompany={initialCompany} />
+      loggedIn={!!user} savedKeys={[...saved]} reviewedKeys={[...reviewed]} next={next} initialCompany={initialCompany} weeklyOff={weeklyOff} />
   );
 }
