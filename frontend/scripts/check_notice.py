@@ -11,6 +11,8 @@ BASE = os.environ.get("RESULTS_BASE", "http://localhost:3000")
 OUT = Path(__file__).resolve().parent
 WITH = sys.argv[1] if len(sys.argv) > 1 else "R26BK01759885"
 WITHOUT = sys.argv[2] if len(sys.argv) > 2 else "R26BK01778343"
+RESULT = "R26BK01819410"   # 개찰 결과가 수집된 공고 — 참가 31곳, 순위 행 10개(2026-11-19 개찰)
+OPTOUT = "R26BK01455441"   # 비공개 요청 업체가 1순위인 공고
 BANNED = ["낼 수 있", "왜 남았", "맞아요", "검토 인장", "하는 일", "넣으면", "안 맞아요",
           "이메일 구독", "매직링크", "회사 연결", "해드려요", "예요", "에요", "하세요", "주십시오",
           "제안요청서·공고문이 붙은"]
@@ -69,12 +71,31 @@ def main() -> None:
         assert s2["files"] >= 1, "첨부 원본 직링크가 없다"
         pg.screenshot(path=str(OUT / "_shot_notice_without.png"), full_page=True)
 
+        # 개찰 결과 판(2026-11-30) — 결과가 수집된 공고의 본문 맨 위. 낙찰자·금액·참가 업체 수 + 상위 5곳까지, 투찰률(%)은 싣지 않는다.
+        # 나머지 순위는 "외 N곳" + 나라장터 원문 링크. 비공개 요청 업체는 이름 대신 라벨.
+        pg.goto(f"{BASE}/notices/{RESULT}", wait_until="networkidle", timeout=60000)
+        r = pg.evaluate("""() => { const p = document.querySelector('[data-result]'); const sec = p?.closest('section');
+            return p && { sum: p.innerText, rows: sec.querySelectorAll('[data-result-row]').length, txt: sec.innerText,
+              first: sec.parentElement.firstElementChild === sec, link: !!sec.querySelector('a[href*="g2b.go.kr"]'),
+              won: [...sec.querySelectorAll('[data-result-row]')].filter(e => e.innerText.includes('낙찰')).length } }""")
+        assert r, "개찰 결과 판이 없다"
+        assert "낙찰" in r["sum"] and "참가" in r["sum"] and "원" in r["sum"], r["sum"]
+        assert r["rows"] == 5 and r["won"] == 1 and r["first"] and r["link"] and "외 " in r["txt"], r
+        assert "%" not in r["txt"] and "투찰률" not in r["txt"], "개찰 결과 판에 투찰률이 보인다"
+        t3 = pg.evaluate("document.body.innerText"); bad = [w for w in BANNED if w in t3]; assert not bad, f"금지어 {bad}"
+        s3 = pg.evaluate(RULES); assert s3["orangeFaces"] == 0 and not s3["over"], s3
+        pg.screenshot(path=str(OUT / "_shot_notice_result.png"), full_page=False)
+        pg.goto(f"{BASE}/notices/{OPTOUT}", wait_until="networkidle", timeout=60000)
+        assert "비공개 요청 업체" in pg.inner_text("[data-result]"), "비공개 요청 업체가 개찰 결과에서 가려지지 않았다"
+
         pg2 = b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=3)
         pg2.goto(f"{BASE}/notices/{WITH}", wait_until="networkidle", timeout=60000)
         assert not pg2.evaluate("document.documentElement.scrollWidth > window.innerWidth"), "390 가로 넘침"
         pg2.screenshot(path=str(OUT / "_shot_notice_390.png"), full_page=True)
+        pg2.goto(f"{BASE}/notices/{RESULT}", wait_until="networkidle", timeout=60000)
+        assert not pg2.evaluate("document.documentElement.scrollWidth > window.innerWidth"), "개찰 결과 판 390 가로 넘침"
         b.close()
-    print(f"ok notice: 레일 sticky · JSON-LD {s['jsonld']} · 첨부 직링크 {s2['files']} · 금지어 0 · {interest} · 390 ok")
+    print(f"ok notice: 레일 sticky · JSON-LD {s['jsonld']} · 첨부 직링크 {s2['files']} · 금지어 0 · {interest} · 개찰 결과 5행 · 390 ok")
 
 
 if __name__ == "__main__":

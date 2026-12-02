@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ReviewedNoticeRow } from "@/lib/saved";
 import { won } from "@/lib/format";
+import { changeLabel } from "@/lib/saved-changes";
 import { getBrowserSupabase } from "@/lib/supabase/browser";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +30,7 @@ function Row({ r, past }: { r: ReviewedNoticeRow; past: boolean }) {
     if (error && error.code !== "23505") { setRemoved(!next); return; }
   }
   const hot = !past && !!r.d && r.d.days <= 7;
+  const cancelled = r.changes.some((c) => c.kind === "cancelled");
   return (
     <div data-saved-row className={cn(GRID, "border-b border-rule py-3 transition-opacity duration-300", removed && "opacity-35", past && "text-ink-mute")}>
       <span className="min-w-0">
@@ -43,9 +45,15 @@ function Row({ r, past }: { r: ReviewedNoticeRow; past: boolean }) {
           <span>{r.org}</span>
           {r.why && !past && <span className="ml-[7px] rounded-[4px] border border-hair px-1.5 py-px text-[12px] text-ink-g">{r.why}</span>}
         </span>
+        {/* 검토 표시한 뒤 생긴 변화(lib/saved-changes.ts). 면 없이 왼쪽 주황 괘선 + 주황 먹 글자 — 공고 상세의 "마감이 당겨졌습니다"와 같은 표식. */}
+        {r.changes.length > 0 && (
+          <span data-saved-change className="mt-1.5 block border-l-2 border-orange pl-2 text-[13px] font-medium text-orange-ink">
+            검토 후 변경 — {r.changes.map(changeLabel).join(" · ")}
+          </span>
+        )}
       </span>
-      <span className={cn("num pt-0.5 text-right text-[15px] font-semibold", hot && "text-orange-ink", past && "font-medium")}>
-        {r.d ? (r.d.days < 0 ? "마감" : `D-${r.d.days}`) : "—"}
+      <span className={cn("num pt-0.5 text-right text-[15px] font-semibold", hot && !cancelled && "text-orange-ink", past && "font-medium")}>
+        {cancelled ? "취소" : r.d ? (r.d.days < 0 ? "마감" : `D-${r.d.days}`) : "—"}
         {r.d && <small className={cn("block text-[12px] font-normal", past ? "text-[#9b9a95]" : "text-ink-mute")}>{r.d.month}.{String(r.d.day).padStart(2, "0")}</small>}
       </span>
       <span className="num pt-0.5 text-right text-[15px] max-sm:pt-3 max-sm:text-left max-sm:text-[13px]"><span className="hidden max-sm:inline">추정가 </span>{won(r.price)}</span>

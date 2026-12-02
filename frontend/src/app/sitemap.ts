@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { fetchSitemapUrls } from "@/lib/sitemap-urls";
 import { fetchOptoutBizrnos } from "@/lib/optout";
 import { fetchIndustryDirectory } from "@/lib/industry";
+import { fetchInstitutionIndex } from "@/lib/institution";
 import {
   COMPANY_SEGMENTS,
   NOTICE_SEGMENT_ID,
@@ -129,5 +130,19 @@ export default async function sitemap({
     // industry_directory 없으면 skip
   }
 
-  return [...staticRoutes, ...industryRoutes];
+  // 발주기관 프로필 — 최근 180일 공고 20건 이상인 기관만(0072 institution_index, 약 1,800곳). 그 아래는 페이지가 noindex 다.
+  // 전체 집계라 무겁다(하루 캐시) — 실패해도 정적 라우트는 나가야 하므로 삼킨다.
+  let institutionRoutes: MetadataRoute.Sitemap = [];
+  try {
+    institutionRoutes = (await fetchInstitutionIndex()).map((i) => ({
+      url: `${BASE_URL}/institutions/${i.instt_cd}`,
+      lastModified: i.last ? new Date(i.last) : STATIC_LASTMOD,
+      changeFrequency: "daily" as const,
+      priority: 0.6,
+    }));
+  } catch {
+    // 0072 미적용·시간 초과면 skip
+  }
+
+  return [...staticRoutes, ...industryRoutes, ...institutionRoutes];
 }

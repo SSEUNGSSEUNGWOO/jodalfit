@@ -8,6 +8,7 @@ import { getServerSupabase as getPublicSupabase } from "@/lib/supabase-server";
 import { SUMMARY_COLS, type NoticeSummary } from "@/lib/notice";
 import { dLeft } from "@/lib/format";
 import { companyStats, type CompanyStats, type DLeft } from "@/lib/saved-stats";
+import { noticeChanges, type NoticeChange } from "@/lib/saved-changes";
 
 type SavedCompanyKey = { bizrno_norm: string; created_at: string };
 type ReviewedKey = { bid_ntce_no: string; bid_ntce_ord: string; via_bizrno_norm: string | null; why: string | null; created_at: string };
@@ -109,26 +110,39 @@ export type ReviewedNoticeRow = {
   clse: string | null;
   price: number | null;
   d: DLeft | null; // null = 마감 날짜 없음
+  changes: NoticeChange[]; // 검토 표시한 뒤 생긴 변화(취소·정정·개찰) — 없으면 빈 배열
 };
+
+type NoticeVersionRow = NoticeSummary & { status: string | null };
 
 /** 검토함 "공고" 탭. 진행 중(마감 오름차순)과 마감 지남(최근 순)을 나눠 준다. */
 export async function getReviewedNotices(today: Date = new Date()): Promise<{ live: ReviewedNoticeRow[]; past: ReviewedNoticeRow[] }> {
   const reviewed = await reviewedRows();
   if (reviewed.length === 0) return { live: [], past: [] };
   const pub = getPublicSupabase();
-  const [nt, cos] = await Promise.all([
-    pub.from("bid_notices").select(SUMMARY_COLS).in("bid_ntce_no", [...new Set(reviewed.map((r) => r.bid_ntce_no))]),
+  const nos = [...new Set(reviewed.map((r) => r.bid_ntce_no))];
+  const [nt, aw, cos] = await Promise.all([
+    // 공고번호로 받으므로 전 차수가 온다 — 저장한 차수 뒤에 붙은 차수가 곧 그 뒤의 변화다(lib/saved-changes.ts)
+    pub.from("bid_notices").select(`${SUMMARY_COLS},status:raw->>bidNtceSttusNm`).in("bid_ntce_no", nos),
+    pub.from("award_results").select("bid_ntce_no").in("bid_ntce_no", nos).eq("is_winner", true),
     companiesByNorm([...new Set(reviewed.map((r) => r.via_bizrno_norm).filter((x): x is string => !!x))]),
   ]);
-  const byKey = new Map(((nt.data ?? []) as NoticeSummary[]).map((n) => [`${n.bid_ntce_no}-${n.bid_ntce_ord}`, n]));
+  const versions = new Map<string, NoticeVersionRow[]>();
+  for (const n of (nt.data ?? []) as unknown as NoticeVersionRow[]) {
+    const list = versions.get(n.bid_ntce_no);
+    if (list) list.push(n); else versions.set(n.bid_ntce_no, [n]);
+  }
+  const opened = new Set(((aw.data ?? []) as { bid_ntce_no: string }[]).map((a) => a.bid_ntce_no));
   const rows: ReviewedNoticeRow[] = [];
   for (const r of reviewed) {
-    const n = byKey.get(`${r.bid_ntce_no}-${r.bid_ntce_ord}`);
-    if (!n) continue; // 공고가 DB 에서 사라졌으면 표시하지 않는다(정리 잡이 지운다)
+    const all = versions.get(r.bid_ntce_no) ?? [];
+    if (!all.some((x) => x.bid_ntce_ord === r.bid_ntce_ord)) continue; // 공고가 DB 에서 사라졌으면 표시하지 않는다(정리 잡이 지운다)
+    // 제목·마감·추정가는 최신 차수 것을 보여 준다 — 행을 누르면 열리는 공고 상세도 최신 차수다. ord 는 저장한 차수(해제 키).
+    const n = all.reduce((a, b) => (b.bid_ntce_ord > a.bid_ntce_ord ? b : a));
     const via = r.via_bizrno_norm ? cos.get(r.via_bizrno_norm) : undefined;
     rows.push({
       no: n.bid_ntce_no,
-      ord: n.bid_ntce_ord,
+      ord: r.bid_ntce_ord,
       title: n.bid_ntce_nm,
       org: n.dmnd_instt_nm || n.ntce_instt_nm || "—",
       via: r.via_bizrno_norm ? { bizrnoNorm: r.via_bizrno_norm, name: via?.corp_nm ?? r.via_bizrno_norm } : null,
@@ -136,6 +150,7 @@ export async function getReviewedNotices(today: Date = new Date()): Promise<{ li
       clse: n.bid_clse_date ?? null,
       price: n.presmpt_prce ?? n.asign_bdgt_amt ?? null,
       d: dLeft(n.bid_clse_date, today),
+      changes: noticeChanges(r.bid_ntce_ord, all, opened.has(r.bid_ntce_no)),
     });
   }
   const live = rows.filter((x) => !x.d || x.d.days >= 0).sort((a, b) => (a.clse ?? "9999").localeCompare(b.clse ?? "9999"));

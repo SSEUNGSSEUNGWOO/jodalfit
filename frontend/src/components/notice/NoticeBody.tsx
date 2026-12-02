@@ -2,7 +2,7 @@
 // 공고 상세(07) 본문 — 과업 내용 · 필수/우대 조건 · 라이프사이클 단계 · 기관.
 // 첨부문서 요약이 있으면 과업을 채우고, 없으면 왜 없는지와 첨부 원본으로 안내한다.
 import type { LifecycleData } from "@/lib/lifecycle-data";
-import type { BidNotice } from "@/lib/notice";
+import type { Award, BidNotice } from "@/lib/notice";
 import type { NoticeInsight } from "@/types/recommendations";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +63,63 @@ export function WorkSection({ n, insight }: { n: BidNotice; insight: NoticeInsig
       {insight.keywords && insight.keywords.length > 0 && (
         <p className="mt-3 text-[12.5px] text-ink-g">
           <span className="text-ink-mute">문서에서 뽑은 말</span> {insight.keywords.slice(0, 8).join(" · ")}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+const RESULT_TOP = 5;
+const won = (v: number | null) => (v ? `${new Intl.NumberFormat("ko-KR").format(v)}원` : "—");
+
+/** 개찰 결과(2026-11-30) — 결과가 수집된 공고에만, 본문 맨 위. 네이버 유입 검색어가 "○○ 낙찰"·"○○ 수주" 인데 결과는 단계 표의 한 줄이었다.
+ *  낙찰자·금액·참가 업체 수 + 상위 5곳의 업체명·투찰 금액까지. 투찰률은 싣지 않고 나머지 순위는 나라장터 원문으로 넘긴다(승우님 결정 —
+ *  회사별 가격 전략이 드러나는 것을 줄인다, 2026-09-22 제목·설명 비노출과 같은 이유). 비공개 요청 업체는 lib/notice.ts 가 이미 가렸다.
+ *  '오늘'을 쓰지 않는다 — 마감 여부가 아니라 결과 행이 있는지로만 그린다(page.tsx 머리 주석). */
+export function ResultSection({ n, awards }: { n: BidNotice; awards: Award[] }) {
+  if (!awards.length) return null;
+  const winner = awards.find((a) => a.is_winner) ?? null;
+  const top = awards.slice(0, RESULT_TOP);
+  const total = Math.max(Number(winner?.prtcpt_cnum) || 0, awards.length);
+  const rest = total - top.length;
+  return (
+    <Section title="개찰 결과" sub="나라장터 개찰 결과 · 수집된 것만">
+      <p data-result className="mt-3 text-[14px] leading-[1.8] text-ink-g">
+        {winner ? (
+          <>
+            낙찰 <b className="font-[650] text-ink">{winner.corp_nm || "—"}</b>
+            <span className="num"> · 낙찰 금액 <b className="font-[650] text-ink">{won(winner.bid_amt)}</b></span>
+          </>
+        ) : (
+          "낙찰자가 아직 정해지지 않았습니다"
+        )}
+        <span className="num"> · 참가 {total}곳 · 개찰 {ymd(n.openg_date)}</span>
+      </p>
+      <ul className="mt-2">
+        <li className="grid grid-cols-[40px_minmax(0,1fr)_auto] gap-3 border-b border-ink pb-1.5 text-[12px] text-ink-mute">
+          <span>순위</span><span>업체</span><span>투찰 금액</span>
+        </li>
+        {top.map((a) => (
+          <li key={`${a.openg_rank}-${a.bizrno ?? a.corp_nm}`} data-result-row className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-baseline gap-3 border-b border-rule py-2 text-[13.5px] last:border-0">
+            <span className="num text-ink-g">{a.openg_rank}</span>
+            <span className="min-w-0 break-words text-ink">
+              {a.corp_nm || "—"}
+              {a.is_winner && <span className="ml-2 rounded-[4px] border border-hair px-1.5 py-px text-[11.5px] text-ink-g">낙찰</span>}
+            </span>
+            <span className="num whitespace-nowrap text-ink">{won(a.bid_amt)}</span>
+          </li>
+        ))}
+      </ul>
+      {(rest > 0 || n.bid_ntce_url) && (
+        <p className="mt-2.5 text-[12.5px] text-ink-g">
+          {rest > 0 && <span className="num">외 {rest}곳 · </span>}
+          {n.bid_ntce_url ? (
+            <a href={n.bid_ntce_url} className="border-b border-field text-ink hover:border-orange" rel="nofollow noopener" target="_blank">
+              전체 순위는 나라장터 원문에서 봅니다
+            </a>
+          ) : (
+            "전체 순위는 나라장터 원문에 있습니다"
+          )}
         </p>
       )}
     </Section>
@@ -154,13 +211,19 @@ export function InstitutionSection({ n }: { n: BidNotice }) {
     ["참가 가능 지역", n.prtcpt_psbl_rgn_nm],
   ].filter(([, v]) => v) as [string, string][];
   if (!rows.length) return null;
+  // 수요기관은 발주기관 프로필(/institutions/[code])로 잇는다. "각 수요기관"(ZZ99999)은 실제 기관이 아니라 잇지 않는다.
+  const cd = n.dmnd_instt_cd && /^[A-Z0-9]{5,10}$/.test(n.dmnd_instt_cd) && n.dmnd_instt_cd !== "ZZ99999" ? n.dmnd_instt_cd : null;
   return (
     <Section title="기관·구분">
       <ul className="mt-2.5">
         {rows.map(([k, v]) => (
           <li key={k} className="grid grid-cols-[88px_minmax(0,1fr)] items-baseline gap-3 border-b border-rule py-2 text-[13.5px] last:border-0">
             <span className="break-keep text-ink-g">{k}</span>
-            <span className="min-w-0 break-words text-ink">{v}</span>
+            <span className="min-w-0 break-words text-ink">
+              {k === "수요기관" && cd
+                ? <a data-instt-link href={`/institutions/${cd}`} className="border-b border-field hover:border-orange">{v}</a>
+                : v}
+            </span>
           </li>
         ))}
       </ul>

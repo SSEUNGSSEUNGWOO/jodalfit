@@ -99,6 +99,22 @@ export function companyBreadcrumbJsonLd(args: { bizrnoNorm: string; corpNm: stri
   };
 }
 
+/** 발주기관 프로필 — GovernmentOrganization + BreadcrumbList. 공개 목록 페이지가 없어 브레드크럼은 홈 › 기관 두 칸. */
+export function institutionJsonLd(args: { code: string; name: string }): Json[] {
+  const url = `${SITE_URL}/institutions/${args.code}`;
+  return [
+    { "@context": "https://schema.org", "@type": "GovernmentOrganization", name: args.name, identifier: args.code, url },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "홈", item: SITE_URL },
+        { "@type": "ListItem", position: 2, name: args.name, item: url },
+      ],
+    },
+  ];
+}
+
 /** 입찰공고 상세 — WebPage + BreadcrumbList.
  *  (GovernmentService는 "기관이 제공하는 행정 서비스" 의미라 입찰공고에 맞지 않음) */
 export function noticeJsonLd(args: {

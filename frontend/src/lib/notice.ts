@@ -26,6 +26,8 @@ export interface BidNotice {
   asign_bdgt_amt: number | null;
   ntce_instt_nm: string | null;
   dmnd_instt_nm: string | null;
+  /** 수요기관 코드 — 발주기관 프로필(/institutions/[code])로 잇는다 */
+  dmnd_instt_cd: string | null;
   bidprc_psbl_indstryty_nm: string | null;
   bidwinr_dcsn_mthd_nm: string | null;
   cntrct_cncls_mthd_nm: string | null;
@@ -89,6 +91,8 @@ export interface Award {
   bid_amt: number | null;
   bid_rate: number | null;
   is_winner: boolean;
+  /** 참가 업체 수(원본 prtcptCnum) — 수집된 순위 행은 이보다 적을 수 있다 */
+  prtcpt_cnum: string | null;
 }
 
 export interface Contract {
@@ -114,10 +118,10 @@ export interface NoticeLifecycle {
 
 /** 벡터 컬럼은 공간에 따라 다르다 — select 리터럴을 분기해야 supabase-js 타입 추론이 산다. */
 const BID_NOTICE_COLUMNS = IS_KURE
-  ? "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding:embedding_k"
+  ? "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,dmnd_instt_cd,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding:embedding_k"
   : IS_GEMINI
-    ? "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding:embedding_g"
-    : "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding";
+    ? "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,dmnd_instt_cd,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding:embedding_g"
+    : "bid_ntce_no,bid_ntce_ord,bid_ntce_nm,bsns_div_nm,bid_ntce_date,bid_clse_date,openg_date,presmpt_prce,asign_bdgt_amt,ntce_instt_nm,dmnd_instt_nm,dmnd_instt_cd,bidprc_psbl_indstryty_nm,bidwinr_dcsn_mthd_nm,cntrct_cncls_mthd_nm,bid_ntce_url,rgn_lmt_yn,prtcpt_psbl_rgn_nm,indstryty_lmt_yn,attachments,bf_spec_rgst_no,bid_qlfct_rgst_dt,order_plan_unty_no,embedding";
 
 export async function fetchBidNotice(
   bidNtceNo: string
@@ -206,7 +210,7 @@ export async function fetchLifecycle(
       c
         .from("award_results")
         .select(
-          "bid_ntce_no,bid_ntce_ord,openg_rank,bizrno,corp_nm,bid_amt,bid_rate,is_winner"
+          "bid_ntce_no,bid_ntce_ord,openg_rank,bizrno,corp_nm,bid_amt,bid_rate,is_winner,prtcpt_cnum:raw->>prtcptCnum"
         )
         .eq("bid_ntce_no", bidNtceNo)
         .order("openg_rank")

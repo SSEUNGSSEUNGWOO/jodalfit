@@ -9,7 +9,7 @@ import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
 import { NoticeBridge } from "@/components/notice/NoticeBridge";
 import { NoticeRailClient } from "@/components/notice/NoticeRailClient";
-import { InstitutionSection, RequirementsSection, StagesSection, WorkSection } from "@/components/notice/NoticeBody";
+import { InstitutionSection, RequirementsSection, ResultSection, StagesSection, WorkSection } from "@/components/notice/NoticeBody";
 import { toLifecycleData } from "@/lib/lifecycle-data";
 import { noticeJsonLd } from "@/lib/jsonld";
 import { fetchLifecycle, type BidNotice } from "@/lib/notice";
@@ -110,6 +110,7 @@ export default async function NoticePage({ params }: Props) {
       <div className="mt-5 grid grid-cols-[260px_minmax(0,1fr)] items-start gap-x-10 max-sm:grid-cols-1 max-sm:gap-y-6">
         <NoticeRailClient n={notice} />
         <div className="min-w-0 rounded-[6px] border border-hair bg-panel px-6 py-5 max-sm:px-4">
+          <ResultSection n={notice} awards={lifecycle.awards} />
           <WorkSection n={notice} insight={insight} />
           <RequirementsSection insight={insight} />
           <StagesSection lc={lc} />
