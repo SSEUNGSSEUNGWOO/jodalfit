@@ -16,7 +16,7 @@
 -- ====================================================================
 
 create index if not exists bid_notices_dmnd_instt_cd_date_idx
-  on public.bid_notices (dmnd_instt_cd, bid_ntce_date desc) include (bid_ntce_no);
+  on public.bid_notices (dmnd_instt_cd, bid_ntce_date desc) include (bid_ntce_no, dmnd_instt_nm);
 
 create or replace function public.institution_profile(p_cd text, p_days int default 180)
 returns jsonb
@@ -50,14 +50,19 @@ comment on function public.institution_profile(text, int) is
 
 create or replace function public.institution_index(p_min int default 20, p_days int default 180)
 returns jsonb
-language sql
+language plpgsql
 stable
+set plan_cache_mode = force_custom_plan
 as $$
-  -- 건수는 인덱스(코드·등록일·공고번호)만으로 세고, 이름은 하한을 넘긴 기관에만 한 행씩 찾는다 — 이름까지 한 번에
-  -- 모으면 180일치 힙을 전부 읽어 30초가 걸렸다(2026-12-02 실측).
-  select coalesce(jsonb_agg(jsonb_build_object('instt_cd', t.cd, 'instt_nm', nm.v, 'n', t.c, 'last', t.last_date) order by t.c desc, t.cd), '[]'::jsonb)
+begin
+  -- 쓰는 열(코드·등록일·공고번호·기관명)이 전부 인덱스에 있어 힙을 거의 안 읽는다(같은 질의를 직접 돌리면 0.8초).
+  -- plpgsql + force_custom_plan 인 이유: language sql 로 두면 p_days 를 모르는 일반 계획이 잡혀 같은 질의가 3~9초 걸렸고,
+  -- PostgREST 8초 제한(authenticator)에 걸려 배포 직후 운영 사이트맵에 기관 URL 이 0건이었다(2026-12-02 실측).
+  return (
+  select coalesce(jsonb_agg(jsonb_build_object('instt_cd', cd, 'instt_nm', nm, 'n', c, 'last', last_date) order by c desc, cd), '[]'::jsonb)
     from (
       select dmnd_instt_cd as cd,
+             (array_agg(dmnd_instt_nm order by bid_ntce_date desc))[1] as nm,
              count(distinct bid_ntce_no) as c,
              max(bid_ntce_date)::date as last_date
         from public.bid_notices
@@ -66,10 +71,8 @@ as $$
        group by dmnd_instt_cd
       having count(distinct bid_ntce_no) >= p_min
     ) t
-    cross join lateral (
-      select b.dmnd_instt_nm as v from public.bid_notices b
-       where b.dmnd_instt_cd = t.cd order by b.bid_ntce_date desc limit 1
-    ) nm;
+  );
+end;
 $$;
 
 comment on function public.institution_index(int, int) is
