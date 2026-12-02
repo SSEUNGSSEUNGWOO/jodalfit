@@ -9,7 +9,7 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80  # 계약 수집이 앞에서 끝까지 돌게 되어 10분 안팎 늘어난다(종전 37~59분)
     defaults:
       run:
         working-directory: backend
@@ -56,8 +56,10 @@ jobs:
         continue-on-error: true
 
       - name: 계약 수집
+        # 하루치가 3.2만~4.6만 행이라 10~18분 걸린다(ingest_runs 2026-11 실측) — 8분이면 매일 "timed out" 이 찍혔다.
+        # 그래도 적재가 됐던 건 잘린 뒤 프로세스가 고아로 남아 뒤 스텝과 나란히 끝까지 돌았기 때문이다(우연).
         run: uv run python -m jobs.ingest_contracts --days-back 1
-        timeout-minutes: 8
+        timeout-minutes: 22
         continue-on-error: true
 
       - name: 낙찰자 수집 (회사 투찰율 신호)

@@ -6,7 +6,9 @@ DATABASE_URL 이 없어 한 달간 매일 1초 만에 exit 1 하던 잡, 공급�
 
 ingest_runs 를 읽어 잡별로 최근 실행을 직전 14일 성공 실행의 중앙값과 비교한다.
   - 최근 실행이 failed                                     → 경고
-  - 최근 실행이 success 인데 rows 0, 중앙값 50 이상        → 경고 "성공인데 0건"
+  - 최근 성공 실행 3번이 연달아 rows 0, 중앙값 50 이상     → 경고 "성공인데 0건"
+    (한 번의 0건은 주말이다 — 토·일엔 마감도 회사 변경도 없어 purge_expired_documents·ingest_companies_userinfo 가
+     일·월 실행에서 0건을 낸다. 2026-11 한 달 그걸로 7번 빨간색이었다. 3번이면 주말 이틀은 지나가고 진짜 고장은 사흘째에 잡힌다.)
   - 최근 실행 소요 2초 미만, 중앙값 60초 이상               → 경고 "너무 빨리 끝남"
   - 스케줄에 있는 잡(SCHEDULED)이 48시간 안에 실행 기록 없음 → 경고
 rows 는 잡마다 rows_inserted 또는 rows_updated 한쪽만 쓴다(ROWS_FIELD). 매번 0 에 가까운 잡
@@ -83,6 +85,7 @@ ROWS_FIELD = {
 _FIELD_OF = {job: field for field, jobs in ROWS_FIELD.items() for job in jobs}
 
 ZERO_ROWS_MIN_MEDIAN = 50
+ZERO_ROWS_STREAK = 3
 TOO_FAST_SEC = 2
 TOO_FAST_MIN_MEDIAN_SEC = 60
 MISSING_HOURS = 48
@@ -112,12 +115,25 @@ med as (
   from runs where status = 'success'
   group by job_name
 ),
-seen as (select job_name, max(started_at) as last_started from runs group by job_name)
+seen as (select job_name, max(started_at) as last_started from runs group by job_name),
+recent as (
+  select job_name, rows_inserted, rows_updated,
+         row_number() over (partition by job_name order by started_at desc) as rn
+  from runs where status = 'success'
+),
+streak as (
+  select job_name,
+         coalesce(bool_and(rows_inserted = 0), false) as zero_ins,
+         coalesce(bool_and(rows_updated = 0), false) as zero_upd
+  from recent where rn <= %(streak)s
+  group by job_name
+)
 select l.job_name, l.status, l.started_at, l.rows_inserted, l.rows_updated, l.sec,
-       m.med_ins, m.med_upd, m.med_sec, m.n_ok, s.last_started
+       m.med_ins, m.med_upd, m.med_sec, m.n_ok, s.last_started, z.zero_ins, z.zero_upd
 from latest l
 left join med m using (job_name)
 left join seen s using (job_name)
+left join streak z using (job_name)
 order by l.job_name
 """
 
@@ -128,14 +144,14 @@ def main() -> int:
         print("DATABASE_URL 이 없어 ingest_runs 를 읽을 수 없습니다")
         return 1
     with psycopg.connect(url) as conn, conn.cursor() as cur:
-        cur.execute(_SQL, {"bogus": BOGUS_DURATION_SEC})
+        cur.execute(_SQL, {"bogus": BOGUS_DURATION_SEC, "streak": ZERO_ROWS_STREAK})
         rows = cur.fetchall()
         cur.execute("select now()")
         now = cur.fetchone()[0]
 
     warnings: list[str] = []
     seen_jobs: set[str] = set()
-    for job, status, started, ins, upd, sec, med_ins, med_upd, med_sec, n_ok, last_started in rows:
+    for job, status, started, ins, upd, sec, med_ins, med_upd, med_sec, n_ok, last_started, zero_ins, zero_upd in rows:
         seen_jobs.add(job)
         when = started.astimezone().strftime("%m-%d %H:%M")
         if status == "failed":
@@ -144,11 +160,11 @@ def main() -> int:
         enough = n_ok is not None and n_ok >= MIN_SAMPLES
         field = _FIELD_OF.get(job)
         if field is not None and enough:
-            n = ins if field == "rows_inserted" else upd
+            all_zero = zero_ins if field == "rows_inserted" else zero_upd
             med = med_ins if field == "rows_inserted" else med_upd
-            if n == 0 and med is not None and med >= ZERO_ROWS_MIN_MEDIAN:
+            if all_zero and med is not None and med >= ZERO_ROWS_MIN_MEDIAN:
                 warnings.append(
-                    f"{job}: 성공인데 0건 — 최근 실행({when}) {field}=0, 14일 중앙값 {med:,.0f}건"
+                    f"{job}: 성공인데 0건 — 최근 {ZERO_ROWS_STREAK}번 연달아(마지막 {when}) {field}=0, 14일 중앙값 {med:,.0f}건"
                 )
         if enough and sec is not None and med_sec is not None and sec < TOO_FAST_SEC and med_sec >= TOO_FAST_MIN_MEDIAN_SEC:
             warnings.append(
